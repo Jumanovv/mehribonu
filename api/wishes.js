@@ -17,6 +17,53 @@ function getClient() {
 
 const clean = (v, max) => String(v ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, max);
 
+const escapeHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+function formatDate(d) {
+  try {
+    return d.toLocaleString('uz-UZ', { timeZone: 'Asia/Tashkent', dateStyle: 'medium', timeStyle: 'short' });
+  } catch {
+    return d.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+  }
+}
+
+// Yangi tilakni Telegramga yuborish (sozlanmagan bo'lsa jim o'tkazib yuboriladi)
+async function notifyTelegram({ name, text, createdAt }) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const chatId = process.env.TELEGRAM_CHAT_ID;
+  if (!token || !chatId) return;
+
+  const message = [
+    '💌 <b>Mehribonu uchun yangi tilak</b>',
+    '',
+    `<b>Kimdan:</b> ${escapeHtml(name)}`,
+    '',
+    escapeHtml(text),
+    '',
+    `🕒 ${escapeHtml(formatDate(createdAt))}`,
+  ].join('\n').slice(0, 4000);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text: message, parse_mode: 'HTML', disable_web_page_preview: true }),
+      signal: controller.signal,
+    });
+    if (!r.ok) {
+      const desc = await r.json().then(j => j?.description).catch(() => '');
+      console.error(`Telegramga yuborib bo'lmadi: HTTP ${r.status}${desc ? ` - ${desc}` : ''}`);
+    }
+  } catch (e) {
+    // Xato obyektida URL (token) bo'lishi mumkin, shuning uchun faqat nomi va xabari
+    console.error(`Telegramga yuborib bo'lmadi: ${e?.name === 'AbortError' ? 'vaqt tugadi' : e?.name || 'xato'}`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   let col;
@@ -51,6 +98,7 @@ export default async function handler(req, res) {
 
       const doc = { name, text, createdAt: new Date(), ipHash };
       const r = await col.insertOne(doc);
+      await notifyTelegram(doc);
       return res.status(201).json({ id: String(r.insertedId), name, text, createdAt: doc.createdAt });
     }
 
