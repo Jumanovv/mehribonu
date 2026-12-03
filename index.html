@@ -225,8 +225,9 @@ footer p{opacity:.85;font-size:15px}
         <input id="nm" maxlength="40" placeholder="Masalan: Dugonang">
         <label for="tx">Tilagingiz</label>
         <textarea id="tx" maxlength="400" required placeholder="Mehribonu, senga tilayman..."></textarea>
-        <button class="btn" type="submit" style="margin-top:4px">Qo'shish</button>
-        <small style="color:var(--soft)">Tilaklar faqat shu qurilmada saqlanadi.</small>
+        <button class="btn" type="submit" id="sb" style="margin-top:4px">Qo'shish</button>
+        <small style="color:var(--soft)">Yozilgan tilak saytni ochgan hammaga ko'rinadi.</small>
+        <p class="note" id="fs" aria-live="polite" style="margin:0"></p>
       </form>
       <div class="list" id="list" style="text-align:left"></div>
     </div>
@@ -279,21 +280,30 @@ document.getElementById('copy').addEventListener('click',async()=>{
  catch(_){wn.textContent='Nusxa olib bo\'lmadi — matnni qo\'lda belgilang.'}
 });
 
-const KEY='mehribonu-tilaklar';
-let list=[];try{list=JSON.parse(localStorage.getItem(KEY))||[]}catch(_){list=[]}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(list))}catch(_){}};
-const L=document.getElementById('list');
-const draw=()=>{L.innerHTML=list.length?list.map((w,i)=>`<div class="item"><b>${esc(w.n||'Do\'st')}</b> <small>${esc(w.d)}</small><p>${esc(w.t)}</p><button class="x" type="button" data-i="${i}" aria-label="O'chirish">×</button></div>`).join(''):'<div class="empty">Hali tilaklar yo\'q. Birinchi bo\'lib yozing!</div>'};
-draw();
-document.getElementById('f').addEventListener('submit',e=>{
+const API='/api/wishes';
+const L=document.getElementById('list'),fs=document.getElementById('fs'),sb=document.getElementById('sb');
+let list=[];
+const p2=n=>String(n).padStart(2,'0');
+const fmt=s=>{const d=new Date(s);return isNaN(d)?'':`${p2(d.getDate())}.${p2(d.getMonth()+1)}.${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`};
+const draw=()=>{L.innerHTML=list.length?list.map(w=>`<div class="item"><b>${esc(w.name||'Do\'st')}</b> <small>${esc(fmt(w.createdAt))}</small><p>${esc(w.text)}</p></div>`).join(''):'<div class="empty">Hali tilaklar yo\'q. Birinchi bo\'lib yozing!</div>'};
+const load=async()=>{
+ try{const r=await fetch(API,{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json();if(Array.isArray(d)){list=d;draw()}}
+ catch(_){if(!list.length)L.innerHTML='<div class="empty">Tilaklarni yuklab bo\'lmadi. Birozdan keyin sahifani yangilang.</div>'}
+};
+load();setInterval(()=>{if(!document.hidden)load()},30000);
+document.getElementById('f').addEventListener('submit',async e=>{
  e.preventDefault();
  const n=document.getElementById('nm'),t=document.getElementById('tx');
- if(!t.value.trim())return;
- const d=new Date();
- list.unshift({n:n.value.trim(),t:t.value.trim(),d:`${String(d.getDate()).padStart(2,'0')}.${String(d.getMonth()+1).padStart(2,'0')}.${d.getFullYear()}`});
- save();draw();t.value='';
+ if(t.value.trim().length<2){fs.textContent='Tilak juda qisqa.';return}
+ sb.disabled=true;fs.textContent='Yuborilmoqda...';
+ try{
+  const r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n.value,text:t.value})});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error||'Xatolik');
+  list.unshift(d);draw();t.value='';fs.textContent='Rahmat! Tilagingiz hammaga ko\'rinadi.';
+ }catch(err){fs.textContent=(err&&err.message&&err.message!=='Failed to fetch')?err.message:'Yuborib bo\'lmadi, internetni tekshirib qayta urinib ko\'ring.'}
+ finally{sb.disabled=false}
 });
-L.addEventListener('click',e=>{const b=e.target.closest('.x');if(!b)return;list.splice(+b.dataset.i,1);save();draw()});
 }
 </script>
 </body>
